@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: botton-studio-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: CORS_ORIGINS
+        value: https://marcusabenathar.github.io
+      - key: STORAGE_DIR
+        value: /tmp/storage

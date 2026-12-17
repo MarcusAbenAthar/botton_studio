@@ -28,6 +28,8 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+        env:
+          NEXT_PUBLIC_API_BASE_URL: ${{ vars.BOTTON_STUDIO_API_URL }}
       - run: touch out/.nojekyll
         working-directory: frontend
       - uses: actions/upload-pages-artifact@v3
