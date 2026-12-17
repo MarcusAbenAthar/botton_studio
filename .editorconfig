@@ -1,0 +1,7 @@
+root = true
+
+[*]
+charset = utf-8
+
+[*.{py,ts,tsx,js,mjs,json,css,md,toml,yml,yaml}]
+charset = utf-8
