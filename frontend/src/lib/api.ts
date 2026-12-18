@@ -1,4 +1,4 @@
-import type { Art, ArtEnhanceResult, BleedFillMode, ExportRecord, FormatInput, FrameSaveResult, FrameState, FrameTransform, HealthResponse, ImageCandidate, ImageDownloadResponse, Mockup, MockupStyle, PreparationFormat, PreparedItem, PrintSheet, Project, ProjectDetail, ProjectFormat, SearchProvider, SearchSourceMode, SmartCropResponse } from "@/types/api";
+import type { Art, ArtEnhanceResult, EnhanceJob, EnhanceModel, BleedFillMode, ExportRecord, FormatInput, FrameSaveResult, FrameState, FrameTransform, HealthResponse, ImageCandidate, ImageDownloadResponse, Mockup, MockupStyle, PreparationFormat, PreparedItem, PrintSheet, Project, ProjectDetail, ProjectFormat, SearchProvider, SearchSourceMode, SmartCropResponse } from "@/types/api";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -196,12 +196,36 @@ export function getSmartCrop(artId: string, formatId: string): Promise<SmartCrop
   return request<SmartCropResponse>(`/api/preparation/smart-crop?${query.toString()}`);
 }
 
-export function enhanceArt(artId: string, input: { scale: 2 | 4; sharpen?: boolean; replace_original?: boolean }): Promise<ArtEnhanceResult> {
+export function enhanceArt(artId: string, input: { scale: 2 | 4; sharpen?: boolean; replace_original?: boolean; model?: EnhanceModel }): Promise<ArtEnhanceResult> {
   return request<ArtEnhanceResult>(`/api/arts/${encodeURIComponent(artId)}/enhance`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+}
+
+/** Upscale em segundo plano: cria o job e consulta o progresso por tiles
+ * até concluir, sem travar a requisição (CPU pode levar minutos). */
+export async function enhanceArtWithProgress(
+  artId: string,
+  input: { scale: 2 | 4; sharpen?: boolean; replace_original?: boolean; model?: EnhanceModel },
+  onProgress?: (progress: number) => void,
+): Promise<ArtEnhanceResult> {
+  let job = await request<EnhanceJob>(`/api/arts/${encodeURIComponent(artId)}/enhance/jobs`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  onProgress?.(job.progress);
+  while (job.status === "queued" || job.status === "running") {
+    await new Promise((resolve) => window.setTimeout(resolve, 800));
+    job = await request<EnhanceJob>(`/api/arts/enhance/jobs/${encodeURIComponent(job.id)}`);
+    onProgress?.(job.progress);
+  }
+  if (job.status === "error" || !job.result) {
+    throw new Error(job.error ?? "Não foi possível melhorar a imagem.");
+  }
+  return job.result;
 }
 
 export function listMockups(filters: { project_id?: string; art_id?: string } = {}): Promise<Mockup[]> {

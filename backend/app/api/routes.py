@@ -11,6 +11,7 @@ from app.schemas.resources import (
     ArtRecord,
     BatchDeleteResult,
     ClearAllResult,
+    EnhanceJobResponse,
     EnhanceStatusResponse,
     ProjectCreate,
     ProjectDetail,
@@ -110,7 +111,26 @@ def enhance_art(
     payload: ArtEnhanceRequest,
     service: EnhancementService = Depends(get_enhancement_service),
 ) -> ArtEnhanceResult:
+    """Upscale síncrono (compatibilidade). Para não travar a requisição em CPU,
+    prefira o job assíncrono abaixo, que expõe progresso por tiles."""
     return service.enhance_art(art_id, payload)
+
+
+@router.post("/arts/{art_id}/enhance/jobs", response_model=EnhanceJobResponse, status_code=202, tags=["arts"])
+def start_enhance_job(
+    art_id: str,
+    payload: ArtEnhanceRequest,
+    service: EnhancementService = Depends(get_enhancement_service),
+) -> EnhanceJobResponse:
+    return service.start_enhance_job(art_id, payload)
+
+
+@router.get("/arts/enhance/jobs/{job_id}", response_model=EnhanceJobResponse, tags=["arts"])
+def get_enhance_job(
+    job_id: str,
+    service: EnhancementService = Depends(get_enhancement_service),
+) -> EnhanceJobResponse:
+    return service.get_enhance_job(job_id)
 
 
 @router.post("/arts/batch-delete", response_model=ArtBatchDeleteResult, tags=["arts"])

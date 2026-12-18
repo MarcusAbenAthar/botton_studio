@@ -40,6 +40,7 @@ def test_default_formats_and_mm_to_px(client: TestClient) -> None:
     assert formats["button_44mm"]["width_mm"] == 44
     assert formats["button_44mm"]["bleed_mm"] == 5
     assert formats["button_44mm"]["safe_margin_mm"] == 3
+    assert formats["square_50mm"]["bleed_mm"] == 4  # sangria segura p/ corte manual (instalações novas)
     assert formats["square_50mm"]["width_mm"] == 50
     assert formats["square_50mm"]["height_mm"] == 50
     assert mm_to_px(54, 300) == round((54 / 25.4) * 300)
@@ -86,7 +87,7 @@ def test_rejects_invalid_format_geometry(client: TestClient) -> None:
 
 @pytest.mark.parametrize(
     ("format_id", "shape", "expected_size"),
-    [("button_44mm", "circular", (638, 638)), ("square_50mm", "rectangular", (650, 650))],
+    [("button_44mm", "circular", (638, 638)), ("square_50mm", "rectangular", (685, 685))],
 )
 def test_prepares_center_cover_and_guides_with_resolution_warning(
     client: TestClient,

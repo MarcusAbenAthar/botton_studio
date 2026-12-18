@@ -78,9 +78,12 @@ export type Dimensions = {
 
 export type BleedFillMode = "neutral" | "edge_extend";
 
+export type EnhanceModel = "auto" | "anime" | "photo";
+
 export type ArtEnhanceResult = {
   art: Art;
   engine: "realesrgan_onnx" | "pillow_hq";
+  model_used?: "anime" | "photo" | null;
   scale: number;
   previous_width: number;
   previous_height: number;
@@ -102,6 +105,19 @@ export type SmartCropResponse = {
   presets: SmartCropPreset[];
   recommend_upscale: boolean;
   recommended_scale: 2 | 4 | null;
+  original_effective_dpi?: number | null;
+  face_detected?: boolean;
+};
+
+export type EnhanceJob = {
+  id: string;
+  art_id: string;
+  status: "queued" | "running" | "done" | "error";
+  progress: number;
+  tiles_done: number;
+  tiles_total: number;
+  result: ArtEnhanceResult | null;
+  error: string | null;
 };
 
 export type PreparedItem = {
@@ -114,6 +130,9 @@ export type PreparedItem = {
   shape: FormatShape;
   dpi: number;
   effective_dpi: number;
+  original_effective_dpi?: number | null;
+  ai_effective_dpi?: number | null;
+  ai_upscale_factor?: number;
   frame: FrameTransform;
   safe_area: Dimensions;
   final_area: Dimensions;

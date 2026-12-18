@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEv
 import { ArtPreview } from "@/components/art-preview";
 import { Icon } from "@/components/icon";
 import { ImageSearchPanel } from "@/features/library/image-search-panel";
-import { downloadAsset, enhanceArt, linkArts, listArts, listProjects, originalUrl, removeAllArts, removeArt, removeArts, uploadArts } from "@/lib/api";
+import { downloadAsset, enhanceArtWithProgress, linkArts, listArts, listProjects, originalUrl, removeAllArts, removeArt, removeArts, uploadArts } from "@/lib/api";
 import type { Art, Project } from "@/types/api";
 
 export function LibraryPage() {
@@ -113,7 +113,7 @@ export function LibraryPage() {
   async function enhanceArtwork(art: Art, scale: 2 | 4) {
     setEnhancingArtId(art.id); setError(""); setNotice("");
     try {
-      const res = await enhanceArt(art.id, { scale, sharpen: true, replace_original: false });
+      const res = await enhanceArtWithProgress(art.id, { scale, sharpen: true, replace_original: false });
       await refresh();
       setNotice(`Imagem ampliada para ${res.new_width} × ${res.new_height} px (${res.engine === "realesrgan_onnx" ? "IA Real-ESRGAN" : "Alta qualidade"}).`);
     } catch (reason) {
