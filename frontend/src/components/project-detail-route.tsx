@@ -14,7 +14,18 @@ import { deleteMockup, deletePreparedItem, downloadAsset, enhanceArtWithProgress
 import type { Art, Mockup, MockupStyle, PreparationFormat, PreparedItem, PrintSheet, ProjectDetail } from "@/types/api";
 
 export function ProjectDetailRoute() {
-  const { projectId } = useParams<{ projectId: string }>();
+  const params = useParams<{ projectId: string }>();
+  // GitHub Pages serve 404.html (cópia desta página) para /projects/<id>:
+  // nesse caso o id real vem do caminho da URL ou de ?id=.
+  const projectId = (() => {
+    if (params.projectId && params.projectId !== "__placeholder") return params.projectId;
+    if (typeof window === "undefined") return params.projectId;
+    const fromQuery = new URLSearchParams(window.location.search).get("id");
+    if (fromQuery) return fromQuery;
+    const parts = window.location.pathname.split("/").filter(Boolean);
+    const idx = parts.indexOf("projects");
+    return idx >= 0 && parts[idx + 1] ? decodeURIComponent(parts[idx + 1]) : params.projectId;
+  })();
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [libraryArts, setLibraryArts] = useState<Art[]>([]);
   const [formats, setFormats] = useState<PreparationFormat[]>([]);
