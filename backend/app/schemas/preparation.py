@@ -63,6 +63,7 @@ class PreparationRun(BaseModel):
     bleed_fill: BleedFillMode | None = None
     sharpen: bool | None = None
     auto_enhance: bool = False
+    enhance_model: Literal["auto", "anime", "photo"] = "auto"
 
 
 class FrameTransform(BaseModel):
@@ -99,7 +100,13 @@ class PreparedItem(BaseModel):
     format_name: str
     shape: FormatShape
     dpi: int
+    # DPI efetivo após eventual upscale com IA (compatibilidade).
     effective_dpi: float
+    # DPI honesto: detalhe real da arte original x pixels gerados pela IA.
+    # Pixel gerado não é detalhe real; low_resolution/warning usam o original.
+    original_effective_dpi: float | None = None
+    ai_effective_dpi: float | None = None
+    ai_upscale_factor: int = 1
     frame: FrameTransform
     safe_area: Dimensions
     final_area: Dimensions
@@ -122,6 +129,9 @@ class PreparedItem(BaseModel):
         if isinstance(value, dict):
             value = dict(value)
             value.setdefault("effective_dpi", value.get("dpi", 300))
+            value.setdefault("original_effective_dpi", value.get("effective_dpi"))
+            value.setdefault("ai_effective_dpi", value.get("effective_dpi"))
+            value.setdefault("ai_upscale_factor", 1)
             value.setdefault("frame", FrameTransform().model_dump())
             value.setdefault("has_exposed_area", False)
             value.setdefault("coverage_warning", None)
@@ -149,3 +159,7 @@ class SmartCropResponse(BaseModel):
     presets: list[SmartCropPreset]
     recommend_upscale: bool = False
     recommended_scale: Literal[2, 4] | None = None
+    # DPI efetivo da arte original (sem contar pixel gerado por IA).
+    original_effective_dpi: float | None = None
+    # True quando o foco do preset de rosto veio do detector de rosto.
+    face_detected: bool = False

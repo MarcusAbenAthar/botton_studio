@@ -69,15 +69,23 @@ class ClearAllResult(BaseModel):
     mockups: int
 
 
+EnhanceModelChoice = Literal["auto", "anime", "photo"]
+
+
 class ArtEnhanceRequest(BaseModel):
     scale: Literal[2, 4] = 2
     sharpen: bool = True
     replace_original: bool = False
+    # "auto" classifica a arte (ilustração x foto); requests antigos sem o
+    # campo caem em "auto". O modelo anime pode plastificar fotos.
+    model: EnhanceModelChoice = "auto"
 
 
 class ArtEnhanceResult(BaseModel):
     art: ArtRecord
     engine: Literal["realesrgan_onnx", "pillow_hq"]
+    # Modelo efetivamente usado ("anime"/"photo"); None no fallback Pillow.
+    model_used: Literal["anime", "photo"] | None = None
     scale: int
     previous_width: int
     previous_height: int
@@ -89,3 +97,20 @@ class EnhanceStatusResponse(BaseModel):
     ai_ready: bool
     engine: Literal["realesrgan_onnx", "pillow_hq"]
     model_name: str
+    # Disponibilidade por modelo (arquivo presente e íntegro) e do detector
+    # de rosto opcional usado pelo preset "Focar topo / rosto".
+    models: dict[str, bool] = Field(default_factory=dict)
+    face_detector_ready: bool = False
+
+
+class EnhanceJobResponse(BaseModel):
+    """Job assíncrono de upscale; progresso contado por tiles processados."""
+
+    id: str
+    art_id: str
+    status: Literal["queued", "running", "done", "error"]
+    progress: int = Field(default=0, ge=0, le=100)
+    tiles_done: int = 0
+    tiles_total: int = 0
+    result: ArtEnhanceResult | None = None
+    error: str | None = None

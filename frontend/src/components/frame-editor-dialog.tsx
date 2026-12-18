@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FrameCanvas } from "@/components/frame-canvas";
-import { enhanceArt, getFrame, getSmartCrop, listPreparedItems, preparedAssetUrl, saveFrame } from "@/lib/api";
-import type { Art, BleedFillMode, FrameTransform, PreparationFormat, PreparedItem, SmartCropPreset } from "@/types/api";
+import { enhanceArtWithProgress, getFrame, getSmartCrop, listPreparedItems, preparedAssetUrl, saveFrame } from "@/lib/api";
+import type { Art, BleedFillMode, EnhanceModel, FrameTransform, PreparationFormat, PreparedItem, SmartCropPreset } from "@/types/api";
 
 const automaticFrame: FrameTransform = { offset_x_norm: 0, offset_y_norm: 0, scale: 1, rotation_deg: 0 };
 const MIN_SCALE = 0.35;
@@ -41,6 +41,8 @@ export function FrameEditorDialog({ art, format, projectId, onClose, onSaved, on
   const [recommendUpscale, setRecommendUpscale] = useState(false);
   const [recommendedScale, setRecommendedScale] = useState<2 | 4 | null>(null);
   const [enhancing, setEnhancing] = useState(false);
+  const [enhanceProgress, setEnhanceProgress] = useState(0);
+  const [enhanceModel, setEnhanceModel] = useState<EnhanceModel>("auto");
   const [savedItem, setSavedItem] = useState<PreparedItem | null>(null);
   const [showGuides, setShowGuides] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -138,17 +140,24 @@ export function FrameEditorDialog({ art, format, projectId, onClose, onSaved, on
 
   async function runAiEnhance(scale: 2 | 4) {
     setEnhancing(true);
+    setEnhanceProgress(0);
     setError("");
     setSuccess("");
     try {
-      const result = await enhanceArt(activeArt.id, { scale, sharpen: true, replace_original: false });
+      const result = await enhanceArtWithProgress(
+        activeArt.id,
+        { scale, sharpen: true, replace_original: false, model: enhanceModel },
+        setEnhanceProgress,
+      );
       setActiveArt(result.art);
       onEnhanced?.(result.art);
-      setSuccess(`Imagem ampliada para ${result.new_width} × ${result.new_height} px (${result.engine === "realesrgan_onnx" ? "IA Real-ESRGAN" : "Alta qualidade"}). Agora você pode salvar o enquadramento.`);
+      const modelLabel = result.model_used === "photo" ? "modelo foto" : result.model_used === "anime" ? "modelo anime" : "alta qualidade";
+      setSuccess(`Imagem ampliada para ${result.new_width} × ${result.new_height} px (${result.engine === "realesrgan_onnx" ? `IA Real-ESRGAN, ${modelLabel}` : "Alta qualidade"}). Agora você pode salvar o enquadramento.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível melhorar a imagem.");
     } finally {
       setEnhancing(false);
+      setEnhanceProgress(0);
     }
   }
 
@@ -181,10 +190,20 @@ export function FrameEditorDialog({ art, format, projectId, onClose, onSaved, on
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] font-semibold text-ink">Recortes inteligentes</p>
             <div className="flex flex-wrap gap-1.5">
-              <button type="button" disabled={loading || saving || enhancing} onClick={() => void runAiEnhance(2)} className="rounded-md border border-line bg-white px-2.5 py-1 text-[10px] font-medium text-accent hover:bg-[#eef4f1] disabled:opacity-40">{enhancing ? "Melhorando com IA…" : "Melhorar IA 2×"}</button>
+              <button type="button" disabled={loading || saving || enhancing} onClick={() => void runAiEnhance(2)} className="rounded-md border border-line bg-white px-2.5 py-1 text-[10px] font-medium text-accent hover:bg-[#eef4f1] disabled:opacity-40">{enhancing ? `Melhorando… ${enhanceProgress}%` : "Melhorar IA 2×"}</button>
               <button type="button" disabled={loading || saving || enhancing} onClick={() => void runAiEnhance(4)} className="rounded-md border border-line bg-white px-2.5 py-1 text-[10px] font-medium text-accent hover:bg-[#eef4f1] disabled:opacity-40">{enhancing ? "Melhorando…" : "IA 4×"}</button>
             </div>
           </div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <label className="text-[10px] font-medium text-slate-600" htmlFor="enhance-model">Modelo de IA</label>
+            <select id="enhance-model" value={enhanceModel} disabled={enhancing} onChange={(event) => setEnhanceModel(event.target.value as EnhanceModel)} className="rounded-md border border-line bg-white px-2 py-1 text-[10px] text-ink disabled:opacity-40">
+              <option value="auto">Automático (detecta o tipo)</option>
+              <option value="anime">Anime / ilustração</option>
+              <option value="photo">Foto</option>
+            </select>
+            {enhanceModel !== "photo" && <span className="text-[10px] text-amber-800">O modelo anime pode plastificar foto; para fotografia, escolha Foto.</span>}
+          </div>
+          {enhancing && <div className="mt-2.5" role="status" aria-label={`Melhorando imagem: ${enhanceProgress}%`}><div className="h-1.5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${enhanceProgress}%` }}/></div><p className="mt-1 text-[10px] text-slate-500">Melhorando em segundo plano… {enhanceProgress}%</p></div>}
           <div className="mt-2.5 grid gap-2 sm:grid-cols-3">{presets.map((preset) => <button key={preset.id} type="button" disabled={loading || saving || enhancing} onClick={() => applyPreset(preset)} title={preset.description} className="rounded-lg border border-line bg-white px-3 py-2 text-left hover:border-accent hover:bg-[#eef4f1] disabled:opacity-40"><span className="block text-[11px] font-semibold text-ink">{preset.label}</span><span className="mt-0.5 block text-[10px] leading-4 text-slate-500">{preset.description}</span></button>)}</div>
           {recommendUpscale && recommendedScale && <p className="mt-2.5 rounded-md bg-amber-50 px-3 py-2 text-[11px] text-amber-900">Esta imagem tem resolução baixa para {format.dpi} DPI. Recomendamos clicar em <strong>Melhorar IA {recommendedScale}×</strong> acima para evitar serrilhado na impressão.</p>}
         </div>}
@@ -200,7 +219,7 @@ export function FrameEditorDialog({ art, format, projectId, onClose, onSaved, on
         <div className="mx-auto mt-3 max-w-2xl rounded-lg border border-line bg-slate-50 px-3 py-2.5 text-[10px] leading-5 text-slate-600"><p><span className="font-semibold text-ink">Valores salvos:</span> pan X {savedFrame.offset_x_norm.toFixed(3)} · pan Y {savedFrame.offset_y_norm.toFixed(3)} · zoom {savedFrame.scale.toFixed(2)}× · rotação {savedFrame.rotation_deg.toFixed(1)}°</p><p><span className="font-semibold text-ink">Valores atuais:</span> pan X {frame.offset_x_norm.toFixed(3)} · pan Y {frame.offset_y_norm.toFixed(3)} · zoom {frame.scale.toFixed(2)}× · rotação {frame.rotation_deg.toFixed(1)}°</p></div>
         {error && <p role="alert" className="mx-auto mt-3 max-w-2xl rounded-lg bg-rose-50 px-3 py-2.5 text-xs text-rose-700">{error}</p>}
         {success && <p role="status" className="mx-auto mt-3 max-w-2xl rounded-lg bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800">{success}</p>}
-        {savedItem && <section className="mx-auto mt-4 max-w-2xl overflow-hidden rounded-lg border border-line"><div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2"><div><h3 className="text-[11px] font-semibold text-ink">Imagem regenerada</h3><p className="text-[10px] text-slate-500">{savedItem.cut_area.width_px} × {savedItem.cut_area.height_px} px · {savedItem.dpi} DPI</p></div><div className="flex gap-1"><button type="button" onClick={() => setShowGuides(false)} aria-pressed={!showGuides} className={`rounded px-2 py-1 text-[10px] ${!showGuides ? "bg-[#eef4f1] text-accent" : "text-slate-500"}`}>Arte</button><button type="button" onClick={() => setShowGuides(true)} aria-pressed={showGuides} className={`rounded px-2 py-1 text-[10px] ${showGuides ? "bg-[#eef4f1] text-accent" : "text-slate-500"}`}>Guias</button></div></div><img src={preparedAssetUrl(showGuides ? savedItem.guides_url : savedItem.image_url)} alt={showGuides ? "Imagem regenerada com guias" : "Imagem regenerada"} className="mx-auto max-h-48 w-full bg-[#fafaf8] object-contain p-2"/>{savedItem.has_exposed_area && <p className="bg-amber-50 px-3 py-2 text-[10px] text-amber-900">{savedItem.coverage_warning}</p>}</section>}
+        {savedItem && <section className="mx-auto mt-4 max-w-2xl overflow-hidden rounded-lg border border-line"><div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2"><div><h3 className="text-[11px] font-semibold text-ink">Imagem regenerada</h3><p className="text-[10px] text-slate-500">{savedItem.cut_area.width_px} × {savedItem.cut_area.height_px} px · {savedItem.dpi} DPI{savedItem.original_effective_dpi != null && <> · detalhe real ≈ {Math.round(savedItem.original_effective_dpi)} DPI{(savedItem.ai_upscale_factor ?? 1) > 1 && savedItem.ai_effective_dpi != null && <> · após IA ≈ {Math.round(savedItem.ai_effective_dpi)} DPI (pixel gerado)</>}</>}</p></div><div className="flex gap-1"><button type="button" onClick={() => setShowGuides(false)} aria-pressed={!showGuides} className={`rounded px-2 py-1 text-[10px] ${!showGuides ? "bg-[#eef4f1] text-accent" : "text-slate-500"}`}>Arte</button><button type="button" onClick={() => setShowGuides(true)} aria-pressed={showGuides} className={`rounded px-2 py-1 text-[10px] ${showGuides ? "bg-[#eef4f1] text-accent" : "text-slate-500"}`}>Guias</button></div></div><img src={preparedAssetUrl(showGuides ? savedItem.guides_url : savedItem.image_url)} alt={showGuides ? "Imagem regenerada com guias" : "Imagem regenerada"} className="mx-auto max-h-48 w-full bg-[#fafaf8] object-contain p-2"/>{savedItem.has_exposed_area && <p className="bg-amber-50 px-3 py-2 text-[10px] text-amber-900">{savedItem.coverage_warning}</p>}</section>}
       </div>
       <footer className="flex flex-col-reverse gap-2 border-t border-line px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6"><button type="button" onClick={() => void save(true)} disabled={loading || saving || enhancing} className="w-fit rounded-lg px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40">Resetar enquadramento</button><div className="flex justify-end gap-2"><button type="button" onClick={onClose} disabled={saving || enhancing} className="rounded-lg border border-line px-4 py-2.5 text-xs font-medium text-slate-600 disabled:opacity-50">Fechar</button><button type="button" onClick={() => void save()} disabled={loading || saving || enhancing} className="rounded-lg bg-ink px-4 py-2.5 text-xs font-medium text-white hover:bg-[#293a35] disabled:opacity-50">{loading ? "Carregando…" : saving ? "Salvando e preparando…" : "Salvar enquadramento"}</button></div></footer>
     </section>

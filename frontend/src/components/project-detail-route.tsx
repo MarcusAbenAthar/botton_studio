@@ -10,7 +10,7 @@ import { PrintSheetPanel } from "@/features/sheets/print-sheet-panel";
 import { ExportPackagePanel } from "@/features/exports/export-package-panel";
 import { ImageSearchPanel } from "@/features/library/image-search-panel";
 import { Icon } from "@/components/icon";
-import { deleteMockup, deletePreparedItem, downloadAsset, enhanceArt, generateMockups, getProject, linkArts, listArts, listFormats, listMockups, listPreparedItems, listPrintSheets, preparedAssetUrl, runPreparation, unlinkArt, uploadArts } from "@/lib/api";
+import { deleteMockup, deletePreparedItem, downloadAsset, enhanceArtWithProgress, generateMockups, getProject, linkArts, listArts, listFormats, listMockups, listPreparedItems, listPrintSheets, preparedAssetUrl, runPreparation, unlinkArt, uploadArts } from "@/lib/api";
 import type { Art, Mockup, MockupStyle, PreparationFormat, PreparedItem, PrintSheet, ProjectDetail } from "@/types/api";
 
 export function ProjectDetailRoute() {
@@ -207,7 +207,7 @@ export function ProjectDetailRoute() {
   async function enhanceProjectArt(art: Art, scale: 2 | 4) {
     setError(""); setNotice(""); setEnhancingArtId(art.id);
     try {
-      const res = await enhanceArt(art.id, { scale, sharpen: true, replace_original: false });
+      const res = await enhanceArtWithProgress(art.id, { scale, sharpen: true, replace_original: false });
       await refresh();
       setNotice(`Versão melhorada criada: ${res.art.original_name} (${res.new_width} × ${res.new_height} px).`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível melhorar a imagem."); }

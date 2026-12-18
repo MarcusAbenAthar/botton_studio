@@ -42,7 +42,9 @@ DEFAULT_FORMATS = (
         "shape": "rectangular",
         "width_mm": 50.0,
         "height_mm": 50.0,
-        "bleed_mm": 2.5,
+        # 4 mm: margem mais segura para corte manual do ímã quadrado.
+        # Vale só para instalações novas; formats.json existente não é alterado.
+        "bleed_mm": 4.0,
         "safe_margin_mm": 3.0,
         "dpi": 300,
         "is_default": True,
@@ -418,7 +420,13 @@ class PreparationService:
         bleed_fill: BleedFillMode = "neutral",
         sharpen: bool = False,
         auto_enhance: bool = False,
+        enhance_model: str = "auto",
+        sharpen_explicit: bool = False,
     ) -> PreparedItem:
+        # Regra da nitidez: o upscale automático já aplica sharpen; a
+        # preparação não reaplica no mesmo fluxo (evita halo), a menos que o
+        # usuário tenha pedido nitidez explicitamente nesta requisição.
+        # O sharpen manual do editor de enquadramento continua funcionando.
         safe_area, final_area, cut_area = calculate_format_geometry(format_record)
         frame = frame or FrameTransform()
         image_path = self.storage.original_path(art.filename)
@@ -426,6 +434,8 @@ class PreparationService:
             with Image.open(image_path) as source:
                 source = ImageOps.exif_transpose(source)
                 image = source.convert("RGBA")
+                original_width, original_height = image.size
+                ai_upscale_factor = 1
                 if auto_enhance:
                     angle = math.radians(frame.rotation_deg)
                     cosine, sine = abs(math.cos(angle)), abs(math.sin(angle))
@@ -439,13 +449,17 @@ class PreparationService:
                         from app.services.enhancement import EnhancementService
 
                         needed_factor = format_record.dpi / max(base_eff_dpi, 1.0)
-                        ai_scale = 4 if (needed_factor > 2.2 and max(sw, sh) <= 800) else 2
-                        image, _ = EnhancementService(self.storage).upscale_image(
+                        ai_scale = 4 if (needed_factor > 2.0 and max(sw, sh) <= 800) else 2
+                        image, _engine, _model = EnhancementService(self.storage).upscale_image(
                             image,
                             ai_scale,
                             sharpen=True,
-                            allow_download=False,
+                            allow_download=True,
+                            model=enhance_model,
                         )
+                        ai_upscale_factor = ai_scale
+                        if sharpen and not sharpen_explicit:
+                            sharpen = False
                 image, frame, minimum_scale, has_exposed_area = self._transform_image(
                     image,
                     (cut_area.width_px, cut_area.height_px),
@@ -470,12 +484,28 @@ class PreparationService:
             raise
 
         effective_dpi = format_record.dpi / max(minimum_scale * frame.scale, 1e-9)
-        low_resolution = effective_dpi < format_record.dpi
-        warning = (
-            f"A ampliação reduz a resolução efetiva para cerca de {effective_dpi:.0f} DPI; "
-            f"o formato foi configurado para {format_record.dpi} DPI."
-            if low_resolution else None
+        # DPI honesto: o original mede o detalhe real; o da IA conta pixel
+        # gerado. A recomendação/aviso usa o original, nunca o gerado.
+        original_minimum_scale = max(
+            cut_area.width_px / max(1, original_width),
+            cut_area.height_px / max(1, original_height),
         )
+        original_effective_dpi = format_record.dpi / max(original_minimum_scale * frame.scale, 1e-9)
+        ai_effective_dpi = effective_dpi if ai_upscale_factor > 1 else original_effective_dpi
+        low_resolution = original_effective_dpi < format_record.dpi
+        if low_resolution and ai_upscale_factor > 1:
+            warning = (
+                f"Detalhe real de cerca de {original_effective_dpi:.0f} DPI; após a IA são "
+                f"{ai_effective_dpi:.0f} DPI de pixels gerados (não é detalhe real). "
+                f"O formato foi configurado para {format_record.dpi} DPI."
+            )
+        elif low_resolution:
+            warning = (
+                f"A ampliação reduz a resolução efetiva para cerca de {original_effective_dpi:.0f} DPI; "
+                f"o formato foi configurado para {format_record.dpi} DPI."
+            )
+        else:
+            warning = None
         if has_exposed_area:
             coverage_warning = (
                 "Há áreas de sangria sem arte; as bordas foram estendidas automaticamente."
@@ -498,6 +528,9 @@ class PreparationService:
             cut_area=cut_area,
             frame=frame,
             effective_dpi=effective_dpi,
+            original_effective_dpi=original_effective_dpi,
+            ai_effective_dpi=ai_effective_dpi,
+            ai_upscale_factor=ai_upscale_factor,
             image_filename=image_filename,
             guides_filename=guides_filename,
             image_url=f"/api/preparation/media/{image_filename}?v={item_id}",
@@ -557,6 +590,8 @@ class PreparationService:
                     bleed_fill=bleed_fill,
                     sharpen=sharpen,
                     auto_enhance=request.auto_enhance,
+                    enhance_model=request.enhance_model,
+                    sharpen_explicit=request.sharpen is not None,
                 )
                 created.append(item)
                 saved.extend((self.images_dir / item.image_filename, self.images_dir / item.guides_filename))

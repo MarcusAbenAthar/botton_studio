@@ -40,8 +40,8 @@ def test_enhance_status_and_upscale_creates_linked_high_res_art(client: TestClie
 
 
 def test_enhance_falls_back_gracefully_without_onnx_model(client: TestClient, monkeypatch) -> None:
-    monkeypatch.setattr(EnhancementService, "_find_model", lambda self: None)
-    monkeypatch.setattr(EnhancementService, "_download_model", lambda self: None)
+    monkeypatch.setattr(EnhancementService, "_find_model", lambda self, spec: None)
+    monkeypatch.setattr(EnhancementService, "_download_model", lambda self, spec: None)
 
     img = Image.new("RGB", (40, 40), (120, 80, 200))
     art = upload_test_art(client, img, "fallback.png")
@@ -108,6 +108,71 @@ def test_preparation_run_uses_smart_portrait_crop_and_auto_ai(client: TestClient
     assert res.status_code == 201, res.text
     item = res.json()[0]
     assert item["frame"]["offset_y_norm"] < -0.5
-    # Com auto_enhance=True e largura 300px para 638px, IA amplia 2x/4x elevando a resolução efetiva acima de 300 DPI.
-    assert item["effective_dpi"] >= 300.0
-    assert item["low_resolution"] is False
+    # DPI honesto: pixel gerado pela IA não vira detalhe real. O DPI após IA
+    # sobe, mas o original continua abaixo de 300 e o aviso permanece.
+    assert item["ai_upscale_factor"] in (2, 4)
+    assert item["ai_effective_dpi"] >= 300.0
+    assert item["original_effective_dpi"] < 300.0
+    assert item["low_resolution"] is True
+    assert "pixel" in item["warning"]
+
+
+def test_circular_subject_scale_keeps_subject_inside_safe_circle() -> None:
+    # Assunto largo: no quadrado final caberia com zoom 1.45, mas os cantos
+    # sairiam do círculo seguro; o zoom precisa cair até a diagonal caber.
+    scale = EnhancementService.circular_subject_scale(
+        subj_w_px=400, subj_h_px=200, min_scale=1.0,
+        safe_diameter_px=450, desired_scale=1.45,
+    )
+    diagonal = (400**2 + 200**2) ** 0.5
+    assert scale * diagonal <= 450 * 0.98 + 1e-6
+    assert scale < 1.45
+    # Assunto pequeno não é limitado.
+    assert EnhancementService.circular_subject_scale(50, 50, 1.0, 450, 1.45) == 1.45
+
+
+def test_model_integrity_rejects_tampered_file(client: TestClient, tmp_path: Path, monkeypatch) -> None:
+    from app.core.config import settings
+    from app.services.enhancement import MODELS
+    from app.services.storage import DiskStorage
+
+    # Isola também o caminho reserva, que pode ter modelo válido na máquina.
+    monkeypatch.setattr(settings, "storage_dir", tmp_path)
+
+    service = EnhancementService(DiskStorage(tmp_path))
+    models_dir = tmp_path / "models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    fake = models_dir / MODELS["anime"].filename
+    fake.write_bytes(b"x" * 200_000)  # tamanho ok, hash errado
+    assert service._find_model(MODELS["anime"]) is None
+    assert not fake.exists()  # descartado, nunca executado
+
+
+def test_enhance_job_reports_progress_and_result(client: TestClient, monkeypatch) -> None:
+    monkeypatch.setattr(EnhancementService, "_find_model", lambda self, spec: None)
+    monkeypatch.setattr(EnhancementService, "_download_model", lambda self, spec: None)
+    art = upload_test_art(client, Image.new("RGB", (40, 40), (10, 20, 30)), "job.png")
+    created = client.post(f"/api/arts/{art['id']}/enhance/jobs", json={"scale": 2, "model": "photo"})
+    assert created.status_code == 202, created.text
+    job_id = created.json()["id"]
+    job = {}
+    for _ in range(100):
+        job = client.get(f"/api/arts/enhance/jobs/{job_id}").json()
+        if job["status"] in ("done", "error"):
+            break
+    assert job["status"] == "done", job
+    assert job["progress"] == 100
+    assert job["result"]["new_width"] == 80
+    assert job["result"]["engine"] == "pillow_hq"
+    assert client.get("/api/arts/enhance/jobs/inexistente").status_code == 404
+
+
+def test_classify_art_type_distinguishes_flat_illustration_from_photo_noise() -> None:
+    flat = Image.new("RGB", (128, 128), (240, 240, 240))
+    ImageDraw.Draw(flat).ellipse((24, 24, 104, 104), fill=(200, 60, 60))
+    assert EnhancementService.classify_art_type(flat) == "anime"
+    import random
+    rng = random.Random(42)
+    noisy = Image.new("RGB", (128, 128))
+    noisy.putdata([(rng.randrange(256), rng.randrange(256), rng.randrange(256)) for _ in range(128 * 128)])
+    assert EnhancementService.classify_art_type(noisy) == "photo"
